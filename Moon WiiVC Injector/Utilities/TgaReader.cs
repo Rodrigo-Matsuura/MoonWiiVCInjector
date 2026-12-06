@@ -182,8 +182,9 @@ internal static class TgaReader
 
     public static void SaveAsTga(SKBitmap image, string filePath, int width, int height, int bpp)
     {
-        // Resize image to width and height using high-quality cubic filtering
-        using SKBitmap resized = new(width, height);
+        // Resize image to width and height using high-quality cubic filtering with straight (unpremultiplied) alpha
+        SKImageInfo targetInfo = new(width, height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+        using SKBitmap resized = new(targetInfo);
         if (image.ScalePixels(resized, new SKSamplingOptions(SKCubicResampler.Mitchell)))
         {
             SaveAsTga(resized, filePath, bpp);
@@ -225,7 +226,7 @@ internal static class TgaReader
         writer.Write((ushort)bmp.Width);
         writer.Write((ushort)bmp.Height);
         writer.Write((byte)bpp);
-        writer.Write((byte)0); // Descriptor (0 = bottom-to-top layout)
+        writer.Write((byte)(bpp == 32 ? 8 : 0)); // Descriptor: bottom-to-top layout + 8 alpha attribute bits for 32-bit TGA
 
         int bytesPerPixel = bpp / 8;
         byte[] pixelData = new byte[bmp.Width * bmp.Height * bytesPerPixel];
@@ -315,6 +316,12 @@ internal static class TgaReader
         }
 
         writer.Write(pixelData);
+
+        // Mandatory 26-byte TGA 2.0 footer required by Wii U system menu / Data Management
+        writer.Write(0u); // Extension area offset
+        writer.Write(0u); // Developer directory offset
+        writer.Write("TRUEVISION-XFILE."u8);
+        writer.Write((byte)0);
     }
 
     /// <summary>

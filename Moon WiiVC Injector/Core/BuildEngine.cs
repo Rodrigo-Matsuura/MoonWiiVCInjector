@@ -547,7 +547,7 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
         string escapedLine1 = System.Security.SecurityElement.Escape(_options.PackedTitleLine1) ?? string.Empty;
         string escapedLine2 = System.Security.SecurityElement.Escape(_options.PackedTitleLine2) ?? string.Empty;
         string longNameValue = (_options.EnablePackedLine2 && !string.IsNullOrEmpty(escapedLine2))
-            ? $"{escapedLine1}\n{escapedLine2}"
+            ? $"{escapedLine1}&#x000A;{escapedLine2}"
             : escapedLine1;
 
         string drcUse = !string.IsNullOrWhiteSpace(_options.DrcUse) ? _options.DrcUse : "1";
@@ -588,7 +588,7 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
               <wood_tin type="unsignedInt" length="4">0</wood_tin>
               <e_manual type="unsignedInt" length="4">0</e_manual>
               <e_manual_version type="unsignedInt" length="4">0</e_manual_version>
-              <region type="hexBinary" length="4">00000002</region>
+              <region type="hexBinary" length="4">FFFFFFFF</region>
               <pc_cero type="unsignedInt" length="4">128</pc_cero>
               <pc_esrb type="unsignedInt" length="4">6</pc_esrb>
               <pc_bbfc type="unsignedInt" length="4">192</pc_bbfc>
