@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -104,6 +105,19 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
         }
     }
 
+    private void LogBuildHeader()
+    {
+        string appVersion = typeof(BuildEngine).Assembly.GetName().Version?.ToString(3) ?? "unknown";
+        string osDesc = RuntimeInformation.OSDescription.Trim();
+        string arch = RuntimeInformation.OSArchitecture.ToString();
+        string framework = RuntimeInformation.FrameworkDescription.Trim();
+        string baseId = !string.IsNullOrWhiteSpace(_options.BaseTitleId) ? _options.BaseTitleId : "00050000101B0700";
+
+        Log($"=== Moon WiiVC Injector v{appVersion} ===");
+        Log($"Environment: {osDesc} ({arch}) | {framework}");
+        Log($"Build Config: System={_options.SystemType} | Base={baseId} | TitleID={_options.PackedTitleIDLine} | C2W={_options.C2WPatch} | Trim={!_options.DisableTrimming} | VideoPatch={_options.WiiVmcMode}");
+    }
+
     private void UpdateStatus(string message, double progressValue)
     {
         Log($"Status update: {message} ({progressValue:F0}%)");
@@ -120,6 +134,7 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
 
         try
         {
+            LogBuildHeader();
             ValidatePrerequisites();
 
             // For Wii games, NKit and NASOS (.iso.dec) images must be unscrubbed to standard ISO for partition extraction & NFS packaging.
