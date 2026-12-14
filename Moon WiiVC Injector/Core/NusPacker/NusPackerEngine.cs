@@ -142,14 +142,7 @@ public static class NusPackerEngine
             }
             finally
             {
-                try
-                {
-                    NusUtils.DeleteDir(stagingTemp);
-                }
-                catch
-                {
-                    // Ignore temp cleanup error
-                }
+                FileUtil.SafeDeleteDirectory(stagingTemp);
             }
         }, cancellationToken);
     }

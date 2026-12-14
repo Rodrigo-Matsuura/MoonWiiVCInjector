@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Moon_WiiVC_Injector.Core.NusPacker.Utils;
 
 namespace Moon_WiiVC_Injector.Core;
 
@@ -428,11 +429,11 @@ internal sealed class NusDownloader(
             throw new InvalidDataException($"Unaligned non-hashed FST offset 0x{entry.FileOffset:X} for '{entry.FullPath}'.");
         }
 
-        long alignedLength = Align(entry.FileLength, 16);
+        long alignedLength = NusUtils.Align(entry.FileLength, 16);
         bool needPreviousCipherBlock = entry.FileOffset >= 16;
         long rangeStart = needPreviousCipherBlock ? (entry.FileOffset - 16) : 0;
         long rangeEnd = entry.FileOffset + alignedLength - 1;
-        long alignedContentSize = Align(content.Size, 16);
+        long alignedContentSize = NusUtils.Align(content.Size, 16);
         if (content.Size > 0 && rangeEnd >= alignedContentSize)
         {
             rangeEnd = alignedContentSize - 1;
@@ -663,12 +664,6 @@ internal sealed class NusDownloader(
         {
             ArrayPool<byte>.Shared.Return(scratch);
         }
-    }
-
-    private static long Align(long value, int alignment)
-    {
-        long rem = value % alignment;
-        return rem == 0 ? value : value + (alignment - rem);
     }
 
     private void Log(string message) => _onLog?.Invoke(message);

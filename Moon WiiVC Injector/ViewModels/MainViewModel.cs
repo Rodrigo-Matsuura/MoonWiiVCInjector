@@ -52,8 +52,6 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
     private string _cucholixRepoId = string.Empty;
     private string _selectedGamePath = string.Empty;
     private string _resolvedSoundPath = string.Empty;
-    private int _titleIdInt;
-    private long _gameType;
     private bool _flagGameSpecified;
     private bool _flagIconSpecified;
     private bool _flagBannerSpecified;
@@ -773,77 +771,45 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanSaveAncastKey));
     }
 
+    private static (string Text, string Color, string Border) FormatKeyStatus(string? key, bool isValid, string validText, string invalidText)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return (string.Empty, "#7f8c8d", "#a0a0a0");
+
+        return isValid
+            ? (validText, "#27ae60", "#27ae60")
+            : (invalidText, "#c0392b", "#c0392b");
+    }
+
     private void ValidateKeys()
     {
         // 1. Common Key
         IsCommonKeyValid = KeyValidationService.IsCommonKeyValid(WiiUCommonKey);
-        if (string.IsNullOrWhiteSpace(WiiUCommonKey))
-        {
-            CommonKeyStatusText = string.Empty;
-            CommonKeyStatusColor = "#7f8c8d";
-            CommonKeyBorderBrush = "#a0a0a0";
-        }
-        else if (IsCommonKeyValid)
-        {
-            CommonKeyStatusText = "✓ Valid Wii U Common Key";
-            CommonKeyStatusColor = "#27ae60";
-            CommonKeyBorderBrush = "#27ae60";
-        }
-        else
-        {
-            CommonKeyStatusText = "✗ Invalid Common Key";
-            CommonKeyStatusColor = "#c0392b";
-            CommonKeyBorderBrush = "#c0392b";
-        }
+        (CommonKeyStatusText, CommonKeyStatusColor, CommonKeyBorderBrush) = FormatKeyStatus(
+            WiiUCommonKey, IsCommonKeyValid, "✓ Valid Wii U Common Key", "✗ Invalid Common Key");
 
         // 2. Base & Title Key
-        if (string.IsNullOrWhiteSpace(TitleKey))
+        var matchedBase = KeyValidationService.ResolveBaseFromTitleKey(TitleKey);
+        if (matchedBase != null)
         {
-            IsTitleKeyValid = false;
-            TitleKeyStatusText = string.Empty;
-            TitleKeyStatusColor = "#7f8c8d";
-            TitleKeyBorderBrush = "#a0a0a0";
+            SelectedBase = matchedBase;
+            IsTitleKeyValid = true;
         }
         else
         {
-            var matchedBase = KeyValidationService.ResolveBaseFromTitleKey(TitleKey);
-            if (matchedBase != null)
-            {
-                SelectedBase = matchedBase;
-                IsTitleKeyValid = true;
-                TitleKeyStatusText = $"✓ Title: {matchedBase.GameName} ({matchedBase.RegionCode}) | Version: {matchedBase.Version} | Title ID: {matchedBase.TitleId}";
-                TitleKeyStatusColor = "#27ae60";
-                TitleKeyBorderBrush = "#27ae60";
-            }
-            else
-            {
-                IsTitleKeyValid = false;
-                TitleKeyStatusText = "✗ Invalid Title Key (Must match USA or EUR Rhythm Heaven base)";
-                TitleKeyStatusColor = "#c0392b";
-                TitleKeyBorderBrush = "#c0392b";
-            }
+            IsTitleKeyValid = false;
         }
+
+        string validTitleText = matchedBase != null
+            ? $"✓ Title: {matchedBase.GameName} ({matchedBase.RegionCode}) | Version: {matchedBase.Version} | Title ID: {matchedBase.TitleId}"
+            : string.Empty;
+        (TitleKeyStatusText, TitleKeyStatusColor, TitleKeyBorderBrush) = FormatKeyStatus(
+            TitleKey, IsTitleKeyValid, validTitleText, "✗ Invalid Title Key (Must match USA or EUR Rhythm Heaven base)");
 
         // 3. Ancast Key
         IsAncastKeyValid = KeyValidationService.IsAncastKeyValid(AncastKey);
-        if (string.IsNullOrWhiteSpace(AncastKey))
-        {
-            AncastKeyStatusText = string.Empty;
-            AncastKeyStatusColor = "#7f8c8d";
-            AncastKeyBorderBrush = "#a0a0a0";
-        }
-        else if (IsAncastKeyValid)
-        {
-            AncastKeyStatusText = "✓ Valid Wii U Ancast Key";
-            AncastKeyStatusColor = "#27ae60";
-            AncastKeyBorderBrush = "#27ae60";
-        }
-        else
-        {
-            AncastKeyStatusText = "✗ Invalid Ancast Key";
-            AncastKeyStatusColor = "#c0392b";
-            AncastKeyBorderBrush = "#c0392b";
-        }
+        (AncastKeyStatusText, AncastKeyStatusColor, AncastKeyBorderBrush) = FormatKeyStatus(
+            AncastKey, IsAncastKeyValid, "✓ Valid Wii U Ancast Key", "✗ Invalid Ancast Key");
 
         OnPropertyChanged(nameof(CanSaveCommonKey));
         OnPropertyChanged(nameof(CanSaveTitleKey));
@@ -936,10 +902,8 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
     {
         _flagGameSpecified = false;
         _selectedGamePath = string.Empty;
-        _titleIdInt = 0;
         _titleIdHex = string.Empty;
         _titleIdText = string.Empty;
-        _gameType = 0;
         _cucholixRepoId = string.Empty;
         RepoDownloadFailed = false;
         IsRepoDownloading = false;
@@ -1050,16 +1014,14 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
         try
         {
             DiscMetadata metadata = DiscMetadataReader.Read(_selectedGamePath, _systemType);
-            _titleIdInt = metadata.TitleIdInt;
             _titleIdHex = metadata.TitleIdHex;
             _titleIdText = metadata.TitleIdText;
             _cucholixRepoId = metadata.CucholixRepoId;
             _internalGameName = metadata.InternalGameName;
-            _gameType = metadata.GameType;
             _flagWbfs = metadata.IsWbfs;
 
-            if ((_systemType == "wii" && _gameType != DiscMetadataReader.WiiGameType) ||
-                (_systemType == "gcn" && _gameType != DiscMetadataReader.GcGameType))
+            if ((_systemType == "wii" && metadata.GameType != DiscMetadataReader.WiiGameType) ||
+                (_systemType == "gcn" && metadata.GameType != DiscMetadataReader.GcGameType))
             {
                 string err = _systemType == "wii" ? "This is not a Wii image. It will not be loaded." : "This is not a GameCube image. It will not be loaded.";
                 ResetGameSelection();
@@ -1375,211 +1337,102 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
         bool downloadedLogo = _flagLogoSpecified;
         bool downloadedSound = _flagBootSoundSpecified;
 
-        static async Task<byte[]?> DownloadIfAvailableAsync(string url)
+        static async Task<byte[]?> DownloadFirstAvailableAsync(params string[] urls)
         {
-            try
+            foreach (string url in urls)
             {
-                using var response = await Program.Client.GetAsync(new Uri(url), HttpCompletionOption.ResponseHeadersRead);
-                if (response.IsSuccessStatusCode)
+                try
                 {
-                    return await response.Content.ReadAsByteArrayAsync();
+                    using var response = await Program.Client.GetAsync(new Uri(url), HttpCompletionOption.ResponseHeadersRead);
+                    if (response.IsSuccessStatusCode)
+                    {
+                        return await response.Content.ReadAsByteArrayAsync();
+                    }
                 }
+                catch { }
             }
-            catch { }
             return null;
+        }
+
+        async Task<bool> TryFetchImageAsync(string destPath, string label, string repoName, string id, Action<Bitmap> setPreview, Action<string> setSource, Action markSpecified, params string[] urls)
+        {
+            byte[]? bytes = await DownloadFirstAvailableAsync(urls);
+            if (bytes == null) return false;
+            await File.WriteAllBytesAsync(destPath, bytes);
+            using var ms = new MemoryStream(bytes);
+            setPreview(new Bitmap(ms));
+            setSource($"Downloaded from {repoName} ({id})");
+            markSpecified();
+            AppLogger.DebugLog($"[AutoDownload] {label} downloaded for {id} (from {repoName})");
+            return true;
         }
 
         IsRepoDownloading = true;
         try
         {
-            // 1. Primary search: cucholix/wiivc-bis ({cucholixBaseUrl}/{platform}/image/{id})
-            foreach (var platform in cucholixPlatforms)
+            async Task SearchRepositoryAsync(string repoName, string[] platforms, Func<string, string, string> buildBaseUrl, bool includeJpgFallbacks)
             {
-                foreach (var id in candidateIds)
-                {
-                    string gameBaseUrl = $"{cucholixBaseUrl}/{platform}/image/{id}";
-
-                    if (!downloadedIcon)
-                    {
-                        byte[]? iconBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/iconTex.png");
-                        if (iconBytes != null)
-                        {
-                            await File.WriteAllBytesAsync(TempIconPath, iconBytes);
-                            using var ms = new MemoryStream(iconBytes);
-                            IconPreview = new Bitmap(ms);
-                            IconSourceText = $"Downloaded from cucholix ({id})";
-                            _flagIconSpecified = true;
-                            downloadedIcon = true;
-                            AppLogger.DebugLog($"[AutoDownload] Icon downloaded for {id} (from cucholix)");
-                        }
-                    }
-
-                    if (!downloadedBanner)
-                    {
-                        byte[]? bannerBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/bootTvTex.png");
-                        if (bannerBytes != null)
-                        {
-                            await File.WriteAllBytesAsync(TempBannerPath, bannerBytes);
-                            using var ms = new MemoryStream(bannerBytes);
-                            BannerPreview = new Bitmap(ms);
-                            BannerSourceText = $"Downloaded from cucholix ({id})";
-                            _flagBannerSpecified = true;
-                            downloadedBanner = true;
-                            AppLogger.DebugLog($"[AutoDownload] TV Banner downloaded for {id} (from cucholix)");
-                        }
-                    }
-
-                    if (!downloadedDrc)
-                    {
-                        byte[]? drcBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/bootDrcTex.png");
-                        if (drcBytes != null)
-                        {
-                            await File.WriteAllBytesAsync(TempDrcPath, drcBytes);
-                            using var ms = new MemoryStream(drcBytes);
-                            DrcPreview = new Bitmap(ms);
-                            DrcSourceText = $"Downloaded from cucholix ({id})";
-                            _flagDrcSpecified = true;
-                            downloadedDrc = true;
-                            AppLogger.DebugLog($"[AutoDownload] GamePad Banner downloaded for {id} (from cucholix)");
-                        }
-                    }
-
-                    if (!downloadedLogo)
-                    {
-                        byte[]? logoBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/bootLogoTex.png");
-                        if (logoBytes != null)
-                        {
-                            await File.WriteAllBytesAsync(TempLogoPath, logoBytes);
-                            using var ms = new MemoryStream(logoBytes);
-                            LogoPreview = new Bitmap(ms);
-                            LogoSourceText = $"Downloaded from cucholix ({id})";
-                            _flagLogoSpecified = true;
-                            downloadedLogo = true;
-                            AppLogger.DebugLog($"[AutoDownload] Logo downloaded for {id} (from cucholix)");
-                        }
-                    }
-
-                    if (!downloadedSound)
-                    {
-                        byte[]? soundBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/bootSound.btsnd")
-                                          ?? await DownloadIfAvailableAsync($"{gameBaseUrl}/bootSound.wav");
-                        if (soundBytes != null && await SaveSoundBytesAsync(soundBytes, $"Downloaded from cucholix ({id})"))
-                        {
-                            downloadedSound = true;
-                            AppLogger.DebugLog($"[AutoDownload] Boot Sound downloaded for {id} (from cucholix)");
-                        }
-                    }
-
-                    if (downloadedIcon && downloadedBanner)
-                    {
-                        break;
-                    }
-                }
-
-                if (downloadedIcon && downloadedBanner)
-                {
-                    break;
-                }
-            }
-
-            // 2. Fallback search: UWUVCI-IMAGES ({uwuvciBaseUrl}/{platform}/{id})
-            if (!downloadedIcon || !downloadedBanner || !downloadedDrc || !downloadedLogo || !downloadedSound)
-            {
-                AppLogger.DebugLog($"[AutoDownload] Missing assets after cucholix check. Querying fallback repo: {uwuvciBaseUrl}");
-                foreach (var platform in uwuvciPlatforms)
+                foreach (var platform in platforms)
                 {
                     foreach (var id in candidateIds)
                     {
-                        string gameBaseUrl = $"{uwuvciBaseUrl}/{platform}/{id}";
+                        string gameBaseUrl = buildBaseUrl(platform, id);
 
                         if (!downloadedIcon)
                         {
-                            byte[]? iconBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/iconTex.png")
-                                             ?? await DownloadIfAvailableAsync($"{gameBaseUrl}/iconTex.jpg")
-                                             ?? await DownloadIfAvailableAsync($"{gameBaseUrl}/iconTex.jpeg");
-                            if (iconBytes != null)
-                            {
-                                await File.WriteAllBytesAsync(TempIconPath, iconBytes);
-                                using var ms = new MemoryStream(iconBytes);
-                                IconPreview = new Bitmap(ms);
-                                IconSourceText = $"Downloaded from UWUVCI ({id})";
-                                _flagIconSpecified = true;
-                                downloadedIcon = true;
-                                AppLogger.DebugLog($"[AutoDownload] Icon downloaded for {id} (from UWUVCI)");
-                            }
+                            string[] urls = includeJpgFallbacks
+                                ? [$"{gameBaseUrl}/iconTex.png", $"{gameBaseUrl}/iconTex.jpg", $"{gameBaseUrl}/iconTex.jpeg"]
+                                : [$"{gameBaseUrl}/iconTex.png"];
+                            downloadedIcon = await TryFetchImageAsync(TempIconPath, "Icon", repoName, id, b => IconPreview = b, s => IconSourceText = s, () => _flagIconSpecified = true, urls);
                         }
 
                         if (!downloadedBanner)
                         {
-                            byte[]? bannerBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/bootTvTex.png")
-                                               ?? await DownloadIfAvailableAsync($"{gameBaseUrl}/bootTvTex.jpg")
-                                               ?? await DownloadIfAvailableAsync($"{gameBaseUrl}/bootTvTex.jpeg");
-                            if (bannerBytes != null)
-                            {
-                                await File.WriteAllBytesAsync(TempBannerPath, bannerBytes);
-                                using var ms = new MemoryStream(bannerBytes);
-                                BannerPreview = new Bitmap(ms);
-                                BannerSourceText = $"Downloaded from UWUVCI ({id})";
-                                _flagBannerSpecified = true;
-                                downloadedBanner = true;
-                                AppLogger.DebugLog($"[AutoDownload] TV Banner downloaded for {id} (from UWUVCI)");
-                            }
+                            string[] urls = includeJpgFallbacks
+                                ? [$"{gameBaseUrl}/bootTvTex.png", $"{gameBaseUrl}/bootTvTex.jpg", $"{gameBaseUrl}/bootTvTex.jpeg"]
+                                : [$"{gameBaseUrl}/bootTvTex.png"];
+                            downloadedBanner = await TryFetchImageAsync(TempBannerPath, "TV Banner", repoName, id, b => BannerPreview = b, s => BannerSourceText = s, () => _flagBannerSpecified = true, urls);
                         }
 
                         if (!downloadedDrc)
                         {
-                            byte[]? drcBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/bootDrcTex.png")
-                                            ?? await DownloadIfAvailableAsync($"{gameBaseUrl}/bootDrcTex.jpg");
-                            if (drcBytes != null)
-                            {
-                                await File.WriteAllBytesAsync(TempDrcPath, drcBytes);
-                                using var ms = new MemoryStream(drcBytes);
-                                DrcPreview = new Bitmap(ms);
-                                DrcSourceText = $"Downloaded from UWUVCI ({id})";
-                                _flagDrcSpecified = true;
-                                downloadedDrc = true;
-                                AppLogger.DebugLog($"[AutoDownload] GamePad Banner downloaded for {id} (from UWUVCI)");
-                            }
+                            string[] urls = includeJpgFallbacks
+                                ? [$"{gameBaseUrl}/bootDrcTex.png", $"{gameBaseUrl}/bootDrcTex.jpg"]
+                                : [$"{gameBaseUrl}/bootDrcTex.png"];
+                            downloadedDrc = await TryFetchImageAsync(TempDrcPath, "GamePad Banner", repoName, id, b => DrcPreview = b, s => DrcSourceText = s, () => _flagDrcSpecified = true, urls);
                         }
 
                         if (!downloadedLogo)
                         {
-                            byte[]? logoBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/bootLogoTex.png");
-                            if (logoBytes != null)
-                            {
-                                await File.WriteAllBytesAsync(TempLogoPath, logoBytes);
-                                using var ms = new MemoryStream(logoBytes);
-                                LogoPreview = new Bitmap(ms);
-                                LogoSourceText = $"Downloaded from UWUVCI ({id})";
-                                _flagLogoSpecified = true;
-                                downloadedLogo = true;
-                                AppLogger.DebugLog($"[AutoDownload] Logo downloaded for {id} (from UWUVCI)");
-                            }
+                            downloadedLogo = await TryFetchImageAsync(TempLogoPath, "Logo", repoName, id, b => LogoPreview = b, s => LogoSourceText = s, () => _flagLogoSpecified = true, $"{gameBaseUrl}/bootLogoTex.png");
                         }
 
                         if (!downloadedSound)
                         {
-                            byte[]? soundBytes = await DownloadIfAvailableAsync($"{gameBaseUrl}/bootSound.btsnd")
-                                              ?? await DownloadIfAvailableAsync($"{gameBaseUrl}/bootSound.wav")
-                                              ?? await DownloadIfAvailableAsync($"{gameBaseUrl}/BootSound");
-                            if (soundBytes != null && await SaveSoundBytesAsync(soundBytes, $"Downloaded from UWUVCI ({id})"))
+                            string[] urls = includeJpgFallbacks
+                                ? [$"{gameBaseUrl}/bootSound.btsnd", $"{gameBaseUrl}/bootSound.wav", $"{gameBaseUrl}/BootSound"]
+                                : [$"{gameBaseUrl}/bootSound.btsnd", $"{gameBaseUrl}/bootSound.wav"];
+                            byte[]? soundBytes = await DownloadFirstAvailableAsync(urls);
+                            if (soundBytes != null && await SaveSoundBytesAsync(soundBytes, $"Downloaded from {repoName} ({id})"))
                             {
                                 downloadedSound = true;
-                                AppLogger.DebugLog($"[AutoDownload] Boot Sound downloaded for {id} (from UWUVCI)");
+                                AppLogger.DebugLog($"[AutoDownload] Boot Sound downloaded for {id} (from {repoName})");
                             }
                         }
 
-                        if (downloadedIcon && downloadedBanner)
-                        {
-                            break;
-                        }
-                    }
-
-                    if (downloadedIcon && downloadedBanner)
-                    {
-                        break;
+                        if (downloadedIcon && downloadedBanner) return;
                     }
                 }
+            }
+
+            // 1. Primary search: cucholix/wiivc-bis
+            await SearchRepositoryAsync("cucholix", cucholixPlatforms, (p, id) => $"{cucholixBaseUrl}/{p}/image/{id}", includeJpgFallbacks: false);
+
+            // 2. Fallback search: UWUVCI-IMAGES
+            if (!downloadedIcon || !downloadedBanner || !downloadedDrc || !downloadedLogo || !downloadedSound)
+            {
+                AppLogger.DebugLog($"[AutoDownload] Missing assets after cucholix check. Querying fallback repo: {uwuvciBaseUrl}");
+                await SearchRepositoryAsync("UWUVCI", uwuvciPlatforms, (p, id) => $"{uwuvciBaseUrl}/{p}/{id}", includeJpgFallbacks: true);
             }
 
             // 3. Fallback for platform default bootSound (e.g. GameCube jingle)
@@ -1587,8 +1440,9 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
             {
                 foreach (var platform in cucholixPlatforms)
                 {
-                    byte[]? soundBytes = await DownloadIfAvailableAsync($"{cucholixBaseUrl}/{platform}/sound/bootSound.btsnd")
-                                      ?? await DownloadIfAvailableAsync($"{cucholixBaseUrl}/{platform}/sound/gcnboot/bootSound.wav");
+                    byte[]? soundBytes = await DownloadFirstAvailableAsync(
+                        $"{cucholixBaseUrl}/{platform}/sound/bootSound.btsnd",
+                        $"{cucholixBaseUrl}/{platform}/sound/gcnboot/bootSound.wav");
                     if (soundBytes != null && await SaveSoundBytesAsync(soundBytes, $"Downloaded default from cucholix ({platform})"))
                     {
                         downloadedSound = true;

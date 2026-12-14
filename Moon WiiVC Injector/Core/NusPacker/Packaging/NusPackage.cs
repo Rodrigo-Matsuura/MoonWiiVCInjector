@@ -203,7 +203,6 @@ internal sealed class NusContent
         {
             int totalCount = _entries.Count;
             int cntFile = 1;
-            long curOffset = 0;
 
             foreach (FstEntry entry in _entries)
             {
@@ -216,8 +215,6 @@ internal sealed class NusContent
                     }
 
                     long alignedFileSize = NusUtils.Align(entry.FileSize, AlignmentInContentFile);
-                    curOffset += alignedFileSize;
-
                     long padding = alignedFileSize - entry.FileSize;
                     if (padding > 0)
                     {
