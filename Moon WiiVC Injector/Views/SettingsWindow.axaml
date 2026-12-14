@@ -4,29 +4,37 @@
         x:Class="Moon_WiiVC_Injector.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
         Title="Application Settings"
-        Width="440"
-        Height="310"
+        Width="480"
+        Height="415"
         WindowStartupLocation="CenterOwner"
         CanResize="False"
         Background="#f0f0f0"
         Foreground="Black">
-  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="16">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="16">
     <TextBlock Text="Banners Repository" FontWeight="SemiBold" Margin="0,0,0,4"/>
-    <TextBox Grid.Row="1" Text="{Binding BannersRepository}" HorizontalAlignment="Stretch" Margin="0,0,0,14"/>
+    <TextBox Grid.Row="1" Text="{Binding BannersRepository}" HorizontalAlignment="Stretch" Margin="0,0,0,12"/>
     
     <TextBlock Grid.Row="2" Text="Output Directory (leave empty to always ask)" FontWeight="SemiBold" Margin="0,0,0,4"/>
-    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,0,0,14">
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
       <TextBox Text="{Binding OutputDir}" HorizontalAlignment="Stretch"/>
       <Button Grid.Column="1" Content="Browse..." Command="{Binding BrowseOutputFolderCommand}" Width="84" HorizontalContentAlignment="Center" Margin="8,0,0,0"/>
     </Grid>
 
     <TextBlock Grid.Row="4" Text="Temporary Directory (leave empty for disk default)" FontWeight="SemiBold" Margin="0,0,0,4"/>
-    <Grid Grid.Row="5" ColumnDefinitions="*,Auto">
+    <Grid Grid.Row="5" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
       <TextBox Text="{Binding TempDir}" HorizontalAlignment="Stretch"/>
       <Button Grid.Column="1" Content="Browse..." Command="{Binding BrowseTempFolderCommand}" Width="84" HorizontalContentAlignment="Center" Margin="8,0,0,0"/>
     </Grid>
 
-    <StackPanel Grid.Row="7" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+    <TextBlock Grid.Row="6" Text="Local Decrypted Base Folder (optional — contains code, content, meta)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+    <Grid Grid.Row="7" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+      <TextBox Text="{Binding LocalBaseDir}" HorizontalAlignment="Stretch"/>
+      <Button Grid.Column="1" Content="Browse..." Command="{Binding BrowseLocalBaseFolderCommand}" Width="84" HorizontalContentAlignment="Center" Margin="8,0,0,0"/>
+    </Grid>
+
+    <CheckBox Grid.Row="8" Content="Offline Mode (skip all online NUS &amp; banner downloads)" IsChecked="{Binding OfflineMode}" FontWeight="SemiBold" Margin="0,2,0,0"/>
+
+    <StackPanel Grid.Row="10" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button Classes="accent" Content="OK" Command="{Binding SaveCommand}" Width="84" HorizontalContentAlignment="Center"/>
       <Button Content="Cancel" Command="{Binding CancelCommand}" Width="84" HorizontalContentAlignment="Center"/>
     </StackPanel>

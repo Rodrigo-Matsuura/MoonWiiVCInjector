@@ -30,6 +30,18 @@ internal sealed partial class SettingsViewModel : ViewModelBase
         set => SetProperty(ref field, value);
     } = string.Empty;
 
+    public bool OfflineMode
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
+
+    public string LocalBaseDir
+    {
+        get;
+        set => SetProperty(ref field, value);
+    } = string.Empty;
+
     public SettingsViewModel(IDialogService dialogService, Action closeAction)
     {
         _dialogService = dialogService;
@@ -42,6 +54,8 @@ internal sealed partial class SettingsViewModel : ViewModelBase
         BannersRepository = Settings.Default.BannersRepository;
         OutputDir = Settings.Default.OutputPathFixed;
         TempDir = Settings.Default.TempPath;
+        OfflineMode = Settings.Default.OfflineMode;
+        LocalBaseDir = Settings.Default.LocalBasePath;
     }
 
     [RelayCommand]
@@ -65,11 +79,23 @@ internal sealed partial class SettingsViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private async Task BrowseLocalBaseFolderAsync()
+    {
+        var path = await _dialogService.OpenFolderDialogAsync("Select your decrypted Wii VC base folder (containing code, content, meta)");
+        if (!string.IsNullOrEmpty(path))
+        {
+            LocalBaseDir = path;
+        }
+    }
+
+    [RelayCommand]
     private void Save()
     {
         Settings.Default.BannersRepository = BannersRepository ?? string.Empty;
         Settings.Default.OutputPathFixed = OutputDir ?? string.Empty;
         Settings.Default.TempPath = TempDir ?? string.Empty;
+        Settings.Default.OfflineMode = OfflineMode;
+        Settings.Default.LocalBasePath = LocalBaseDir ?? string.Empty;
         Settings.Default.Save();
         _closeAction();
     }

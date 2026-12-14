@@ -39,6 +39,8 @@ public sealed class Settings
     public string TitleKeyEUR { get; set; } = string.Empty;
     public string AncastKey { get; set; } = string.Empty;
     public string BannersRepository { get; set; } = "https://raw.githubusercontent.com/UWUVCI-PRIME/UWUVCI-IMAGES/master/";
+    public bool OfflineMode { get; set; }
+    public string LocalBasePath { get; set; } = string.Empty;
 
     public string GetTitleKeyForRegion(string region)
     {

@@ -61,6 +61,8 @@ internal sealed class BuildOptions
     public string TempBuildPath { get; set; } = string.Empty;
     public string TempToolsPath { get; set; } = string.Empty;
     public string JNUSToolDownloads { get; set; } = string.Empty;
+    public bool OfflineMode { get; set; }
+    public string LocalBasePath { get; set; } = string.Empty;
     public string TempIconPath { get; set; } = string.Empty;
     public string TempBannerPath { get; set; } = string.Empty;
     public string TempDrcPath { get; set; } = string.Empty;
@@ -115,7 +117,7 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
 
         Log($"=== Moon WiiVC Injector v{appVersion} ===");
         Log($"Environment: {osDesc} ({arch}) | {framework}");
-        Log($"Build Config: System={_options.SystemType} | Base={baseId} | TitleID={_options.PackedTitleIDLine} | C2W={_options.C2WPatch} | Trim={!_options.DisableTrimming} | VideoPatch={_options.WiiVmcMode}");
+        Log($"Build Config: System={_options.SystemType} | Base={baseId} | TitleID={_options.PackedTitleIDLine} | C2W={_options.C2WPatch} | Trim={!_options.DisableTrimming} | VideoPatch={_options.WiiVmcMode} | Offline={_options.OfflineMode}");
     }
 
     private void UpdateStatus(string message, double progressValue)
@@ -159,7 +161,7 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
                 }
             }
 
-            // 1. Download & decrypt base files directly from Nintendo NUS using native C# NusDownloader (Zero Java!)
+            // 1. Locate (Offline Mode / Local Base) or Download & decrypt base files from Nintendo NUS
             string baseFolder = !string.IsNullOrWhiteSpace(_options.BaseFolderName)
                 ? _options.BaseFolderName
                 : "Rhythm Heaven Fever [VAKE01]";
@@ -170,47 +172,119 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
                 ? _options.BaseHtkHash
                 : "C99CAF5995E395F39C3FCAB4A8AF20E0";
 
-            var nusRequests = new List<NusFileRequest>
-            {
-                new(baseTitleId, _options.TitleKey, "/code/cos.xml", Path.Combine(_options.JNUSToolDownloads, baseFolder, "code", "cos.xml"), "42215713D951C2023F90164ED9DF900F"),
-                new(baseTitleId, _options.TitleKey, "/code/frisbiiU.rpx", Path.Combine(_options.JNUSToolDownloads, baseFolder, "code", "frisbiiU.rpx"), "69E191E8B0DF1D5304B36F1375C4F127"),
-                new(baseTitleId, _options.TitleKey, "/code/fw.img", Path.Combine(_options.JNUSToolDownloads, baseFolder, "code", "fw.img"), "3CAF52A9A440EEE4F125A3AD22E305C8"),
-                new(baseTitleId, _options.TitleKey, "/code/fw.tmd", Path.Combine(_options.JNUSToolDownloads, baseFolder, "code", "fw.tmd"), "AE4E06CAD3BEF60AE5C49E22CCDC3254"),
-                new(baseTitleId, _options.TitleKey, "/code/htk.bin", Path.Combine(_options.JNUSToolDownloads, baseFolder, "code", "htk.bin"), baseHtkHash),
-                new(baseTitleId, _options.TitleKey, "/code/nn_hai_user.rpl", Path.Combine(_options.JNUSToolDownloads, baseFolder, "code", "nn_hai_user.rpl"), "C4BF586BA0071BD8477986C1AA37E1F1"),
-                new(baseTitleId, _options.TitleKey, "/content/assets/shaders/cafe/banner.gsh", Path.Combine(_options.JNUSToolDownloads, baseFolder, "content", "assets", "shaders", "cafe", "banner.gsh"), "5F2FA196DFC158F0FCC69272073AE07E"),
-                new(baseTitleId, _options.TitleKey, "/content/assets/shaders/cafe/fade.gsh", Path.Combine(_options.JNUSToolDownloads, baseFolder, "content", "assets", "shaders", "cafe", "fade.gsh"), "307221985A7B46F0386A2637DC15DA3E"),
-                new(baseTitleId, _options.TitleKey, "/meta/bootMovie.h264", Path.Combine(_options.JNUSToolDownloads, baseFolder, "meta", "bootMovie.h264"), "CA0DAC3E3C5654209C754357EF5A2507"),
-                new(baseTitleId, _options.TitleKey, "/meta/bootLogoTex.tga", Path.Combine(_options.JNUSToolDownloads, baseFolder, "meta", "bootLogoTex.tga"), "67B312145ECB70514D5BD36FCAAE0193"),
-                new(baseTitleId, _options.TitleKey, "/meta/bootSound.btsnd", Path.Combine(_options.JNUSToolDownloads, baseFolder, "meta", "bootSound.btsnd"), "43CD445B8569A445F97ECCC098C93B38")
-            };
+            bool hasCustomLocalBase = !string.IsNullOrWhiteSpace(_options.LocalBasePath);
+            string effectiveBaseDir = hasCustomLocalBase
+                ? _options.LocalBasePath.Trim()
+                : Path.Combine(_options.JNUSToolDownloads, baseFolder);
 
-            if (_options.C2WPatch)
-            {
-                nusRequests.Add(new("0005001010004000", null, "/code/deint.txt", Path.Combine(_options.JNUSToolDownloads, "0005001010004000", "code", "deint.txt"), "E707A62EE5491DD16E5494631EA9870A"));
-                nusRequests.Add(new("0005001010004000", null, "/code/font.bin", Path.Combine(_options.JNUSToolDownloads, "0005001010004000", "code", "font.bin"), "CDDAC70FDDB9428F220B048102DAAD40"));
-                nusRequests.Add(new("0005001010004001", null, "/code/c2w.img", Path.Combine(_options.JNUSToolDownloads, "0005001010004001", "code", "c2w.img"), "FC5EE480F58796C3681BEE78BD3E5D1C"));
-                nusRequests.Add(new("0005001010004001", null, "/code/boot.bin", Path.Combine(_options.JNUSToolDownloads, "0005001010004001", "code", "boot.bin"), "F4D5F095CBA9504A5CB8A94A4781114C"));
-                nusRequests.Add(new("0005001010004001", null, "/code/dmcu.d.hex", Path.Combine(_options.JNUSToolDownloads, "0005001010004001", "code", "dmcu.d.hex"), "E32FCBCC817C443E0832DE5CA9032808"));
-            }
+            string[] requiredBaseRelativePaths =
+            [
+                Path.Combine("code", "cos.xml"),
+                Path.Combine("code", "frisbiiU.rpx"),
+                Path.Combine("code", "fw.img"),
+                Path.Combine("code", "fw.tmd"),
+                Path.Combine("code", "htk.bin"),
+                Path.Combine("code", "nn_hai_user.rpl"),
+                Path.Combine("content", "assets", "shaders", "cafe", "banner.gsh"),
+                Path.Combine("content", "assets", "shaders", "cafe", "fade.gsh"),
+                Path.Combine("meta", "bootMovie.h264"),
+                Path.Combine("meta", "bootLogoTex.tga"),
+                Path.Combine("meta", "bootSound.btsnd")
+            ];
+
+            (string TitleId, string FileName)[] requiredC2wFiles =
+            [
+                ("0005001010004000", "deint.txt"),
+                ("0005001010004000", "font.bin"),
+                ("0005001010004001", "c2w.img"),
+                ("0005001010004001", "boot.bin"),
+                ("0005001010004001", "dmcu.d.hex")
+            ];
 
             UpdateStatus("Checking if the necessary base files are present...", 3);
-            Directory.CreateDirectory(_options.JNUSToolDownloads);
 
-            var nusDownloader = new NusDownloader(
-                httpClient: Program.Client,
-                commonKeyHex: _options.WiiUCommonKey,
-                onLog: Log);
-
-            var nusProgress = new Progress<(int Completed, int Total, string CurrentFile)>(p =>
+            if (_options.OfflineMode)
             {
-                double pct = 3.0 + ((double)p.Completed / Math.Max(1, p.Total) * 7.0);
-                UpdateStatus($"(One-Time Download) Downloading NUS base files ({Math.Min(p.Completed + 1, p.Total)}/{p.Total}): {Path.GetFileName(p.CurrentFile)}...", pct);
-            });
+                Log($"[Offline Mode] Using local decrypted base directory: {effectiveBaseDir}");
+                var missingFiles = new List<string>();
 
-            await nusDownloader.DownloadFilesAsync(nusRequests, nusProgress, cancellationToken);
+                foreach (string relPath in requiredBaseRelativePaths)
+                {
+                    string fullPath = Path.Combine(effectiveBaseDir, relPath);
+                    if (!File.Exists(fullPath) || new FileInfo(fullPath).Length == 0)
+                    {
+                        missingFiles.Add(fullPath);
+                    }
+                }
 
-            // Copy downloaded files to build directory
+                if (_options.C2WPatch)
+                {
+                    foreach (var (tid, fileName) in requiredC2wFiles)
+                    {
+                        string jnusPath = Path.Combine(_options.JNUSToolDownloads, tid, "code", fileName);
+                        string localCodePath = Path.Combine(effectiveBaseDir, "code", fileName);
+                        bool hasJnus = File.Exists(jnusPath) && new FileInfo(jnusPath).Length > 0;
+                        bool hasLocal = File.Exists(localCodePath) && new FileInfo(localCodePath).Length > 0;
+                        if (!hasJnus && !hasLocal)
+                        {
+                            missingFiles.Add($"{jnusPath} (or {localCodePath})");
+                        }
+                    }
+                }
+
+                if (missingFiles.Count > 0)
+                {
+                    throw new FileNotFoundException(
+                        "Offline Mode is enabled, but the following required decrypted base files were not found:\n" +
+                        string.Join("\n", missingFiles.Select(f => $"  • {f}")) +
+                        "\n\nPlace your decrypted base files in the folder above, or select your decrypted base folder in Settings > Local Decrypted Base Folder.");
+                }
+
+                Log("[Offline Mode] All required local base files verified.");
+            }
+            else
+            {
+                var nusRequests = new List<NusFileRequest>
+                {
+                    new(baseTitleId, _options.TitleKey, "/code/cos.xml", Path.Combine(effectiveBaseDir, "code", "cos.xml"), "42215713D951C2023F90164ED9DF900F"),
+                    new(baseTitleId, _options.TitleKey, "/code/frisbiiU.rpx", Path.Combine(effectiveBaseDir, "code", "frisbiiU.rpx"), "69E191E8B0DF1D5304B36F1375C4F127"),
+                    new(baseTitleId, _options.TitleKey, "/code/fw.img", Path.Combine(effectiveBaseDir, "code", "fw.img"), "3CAF52A9A440EEE4F125A3AD22E305C8"),
+                    new(baseTitleId, _options.TitleKey, "/code/fw.tmd", Path.Combine(effectiveBaseDir, "code", "fw.tmd"), "AE4E06CAD3BEF60AE5C49E22CCDC3254"),
+                    new(baseTitleId, _options.TitleKey, "/code/htk.bin", Path.Combine(effectiveBaseDir, "code", "htk.bin"), baseHtkHash),
+                    new(baseTitleId, _options.TitleKey, "/code/nn_hai_user.rpl", Path.Combine(effectiveBaseDir, "code", "nn_hai_user.rpl"), "C4BF586BA0071BD8477986C1AA37E1F1"),
+                    new(baseTitleId, _options.TitleKey, "/content/assets/shaders/cafe/banner.gsh", Path.Combine(effectiveBaseDir, "content", "assets", "shaders", "cafe", "banner.gsh"), "5F2FA196DFC158F0FCC69272073AE07E"),
+                    new(baseTitleId, _options.TitleKey, "/content/assets/shaders/cafe/fade.gsh", Path.Combine(effectiveBaseDir, "content", "assets", "shaders", "cafe", "fade.gsh"), "307221985A7B46F0386A2637DC15DA3E"),
+                    new(baseTitleId, _options.TitleKey, "/meta/bootMovie.h264", Path.Combine(effectiveBaseDir, "meta", "bootMovie.h264"), "CA0DAC3E3C5654209C754357EF5A2507"),
+                    new(baseTitleId, _options.TitleKey, "/meta/bootLogoTex.tga", Path.Combine(effectiveBaseDir, "meta", "bootLogoTex.tga"), "67B312145ECB70514D5BD36FCAAE0193"),
+                    new(baseTitleId, _options.TitleKey, "/meta/bootSound.btsnd", Path.Combine(effectiveBaseDir, "meta", "bootSound.btsnd"), "43CD445B8569A445F97ECCC098C93B38")
+                };
+
+                if (_options.C2WPatch)
+                {
+                    nusRequests.Add(new("0005001010004000", null, "/code/deint.txt", Path.Combine(_options.JNUSToolDownloads, "0005001010004000", "code", "deint.txt"), "E707A62EE5491DD16E5494631EA9870A"));
+                    nusRequests.Add(new("0005001010004000", null, "/code/font.bin", Path.Combine(_options.JNUSToolDownloads, "0005001010004000", "code", "font.bin"), "CDDAC70FDDB9428F220B048102DAAD40"));
+                    nusRequests.Add(new("0005001010004001", null, "/code/c2w.img", Path.Combine(_options.JNUSToolDownloads, "0005001010004001", "code", "c2w.img"), "FC5EE480F58796C3681BEE78BD3E5D1C"));
+                    nusRequests.Add(new("0005001010004001", null, "/code/boot.bin", Path.Combine(_options.JNUSToolDownloads, "0005001010004001", "code", "boot.bin"), "F4D5F095CBA9504A5CB8A94A4781114C"));
+                    nusRequests.Add(new("0005001010004001", null, "/code/dmcu.d.hex", Path.Combine(_options.JNUSToolDownloads, "0005001010004001", "code", "dmcu.d.hex"), "E32FCBCC817C443E0832DE5CA9032808"));
+                }
+
+                Directory.CreateDirectory(_options.JNUSToolDownloads);
+
+                var nusDownloader = new NusDownloader(
+                    httpClient: Program.Client,
+                    commonKeyHex: _options.WiiUCommonKey,
+                    onLog: Log);
+
+                var nusProgress = new Progress<(int Completed, int Total, string CurrentFile)>(p =>
+                {
+                    double pct = 3.0 + ((double)p.Completed / Math.Max(1, p.Total) * 7.0);
+                    UpdateStatus($"(One-Time Download) Downloading NUS base files ({Math.Min(p.Completed + 1, p.Total)}/{p.Total}): {Path.GetFileName(p.CurrentFile)}...", pct);
+                });
+
+                await nusDownloader.DownloadFilesAsync(nusRequests, nusProgress, cancellationToken);
+            }
+
+            // Copy required base files to build directory (only the exact required files so full console dumps don't leak extra files)
             UpdateStatus("Copying base files to temporary build directory...", 10);
 
             FileUtil.SafeDeleteDirectory(_options.TempBuildPath);
@@ -219,11 +293,28 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
             Directory.CreateDirectory(Path.Combine(_options.TempBuildPath, "meta"));
             Directory.CreateDirectory(Path.Combine(_options.TempBuildPath, "content"));
 
-            FileUtil.CopyDirectory(Path.Combine(_options.JNUSToolDownloads, baseFolder), _options.TempBuildPath);
+            foreach (string relPath in requiredBaseRelativePaths)
+            {
+                string srcPath = Path.Combine(effectiveBaseDir, relPath);
+                string dstPath = Path.Combine(_options.TempBuildPath, relPath);
+                string? dstDir = Path.GetDirectoryName(dstPath);
+                if (!string.IsNullOrEmpty(dstDir))
+                {
+                    Directory.CreateDirectory(dstDir);
+                }
+                File.Copy(srcPath, dstPath, overwrite: true);
+            }
+
             if (_options.C2WPatch)
             {
-                FileUtil.CopyDirectory(Path.Combine(_options.JNUSToolDownloads, "0005001010004000"), _options.TempBuildPath);
-                FileUtil.CopyDirectory(Path.Combine(_options.JNUSToolDownloads, "0005001010004001"), _options.TempBuildPath);
+                foreach (var (tid, fileName) in requiredC2wFiles)
+                {
+                    string jnusPath = Path.Combine(_options.JNUSToolDownloads, tid, "code", fileName);
+                    string localCodePath = Path.Combine(effectiveBaseDir, "code", fileName);
+                    string srcPath = File.Exists(jnusPath) ? jnusPath : localCodePath;
+                    string dstPath = Path.Combine(_options.TempBuildPath, "code", fileName);
+                    File.Copy(srcPath, dstPath, overwrite: true);
+                }
                 UpdateStatus("Applying cafe2wii (c2w) patch...", 12);
                 string c2wBuildImg = Path.Combine(_options.TempBuildPath, "code", "c2w.img");
                 if (!C2wPatcher.PatchC2wImage(c2wBuildImg, _options.AncastKey))
@@ -831,8 +922,8 @@ internal sealed class BuildEngine(BuildOptions options, IProgress<(string Messag
                 "Wii U Common Key is missing or invalid. It must be a 32-character hexadecimal key.");
         }
 
-        // 2. Verify Base Game Title Key is provided and has valid 32-hex character length
-        if (string.IsNullOrWhiteSpace(_options.TitleKey) || _options.TitleKey.Trim().Length != 32)
+        // 2. Verify Base Game Title Key is provided (only required when online NUS download is enabled)
+        if (!_options.OfflineMode && (string.IsNullOrWhiteSpace(_options.TitleKey) || _options.TitleKey.Trim().Length != 32))
         {
             throw new InvalidOperationException(
                 "Base Game Title Key is missing or invalid. It must be a 32-character hexadecimal key.");

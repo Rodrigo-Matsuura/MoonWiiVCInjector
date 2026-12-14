@@ -635,7 +635,7 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     // UI Capability bindings
-    public string WindowTitle => $"Moon WiiVC Injector - [{GetType().Assembly.GetName().Version?.ToString(3) ?? "3.0.2"}]";
+    public string WindowTitle => $"Moon WiiVC Injector - [{GetType().Assembly.GetName().Version?.ToString(3) ?? "3.1.0"}]";
     public bool CanSelectGame => !IsWiiNAND;
     public bool IsGCSelected => IsGCRetail;
     public bool IsWiiRetailSelected => IsWiiRetail;
@@ -886,7 +886,9 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
         AdvanceCheck = true;
 
         bool skipAncast = !C2WPatchFlag;
-        KeysCheck = skipAncast ? (IsCommonKeyValid && IsTitleKeyValid) : (IsCommonKeyValid && IsTitleKeyValid && IsAncastKeyValid);
+        bool requireTitleKey = !Settings.Default.OfflineMode;
+        bool titleKeyOk = !requireTitleKey || IsTitleKeyValid;
+        KeysCheck = skipAncast ? (IsCommonKeyValid && titleKeyOk) : (IsCommonKeyValid && titleKeyOk && IsAncastKeyValid);
 
         CanBuild = SourceCheck && MetaCheck && AdvanceCheck && KeysCheck && !IsBuilding;
     }
@@ -1420,6 +1422,17 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task FetchRepoAssetsAsync(bool silent = false)
     {
+        if (Settings.Default.OfflineMode)
+        {
+            if (!silent)
+            {
+                await _dialogService.ShowMessageAsync(
+                    "Offline Mode is enabled. Disable Offline Mode in Settings to download banners/icons from the online repository.",
+                    "Offline Mode", MessageBoxButtons.Ok);
+            }
+            return;
+        }
+
         if (string.IsNullOrEmpty(_cucholixRepoId))
         {
             if (!silent)
@@ -1943,6 +1956,8 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
             TempBuildPath = TempBuildPath,
             TempToolsPath = TempToolsPath,
             JNUSToolDownloads = JNUSToolDownloads,
+            OfflineMode = Settings.Default.OfflineMode,
+            LocalBasePath = Settings.Default.LocalBasePath,
             TempIconPath = TempIconPath,
             TempBannerPath = TempBannerPath,
             TempDrcPath = TempDrcPath,
@@ -2116,6 +2131,7 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
             _setupTask = SetupEnvironmentAsync(forceReextractTools: false);
             await _setupTask;
         }
+        UpdateChecklist();
     }
 
     [RelayCommand]
