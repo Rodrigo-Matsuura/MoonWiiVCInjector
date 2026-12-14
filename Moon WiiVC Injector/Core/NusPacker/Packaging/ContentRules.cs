@@ -83,9 +83,12 @@ internal static class ContentRulesService
 {
     private const long MaxContentLength = (long)(0xBFFFFFFFL * 0.975);
 
-    private static long _curContentSize;
-    private static NusContent? _curContent;
-    private static NusContent? _curContentFirst;
+    private sealed class RuleApplyState(NusContent initialContent)
+    {
+        public long CurrentContentSize { get; set; }
+        public NusContent CurrentContent { get; set; } = initialContent;
+        public NusContent FirstContent { get; } = initialContent;
+    }
 
     public static void ApplyRules(FstEntry root, NusContentsCollection targetContents, List<ContentRule> rules)
     {
@@ -98,13 +101,12 @@ internal static class ContentRulesService
             }
             else
             {
-                _curContent = targetContents.GetNewContent(rule.Details);
-                _curContentFirst = _curContent;
-                _curContentSize = 0L;
-                bool result = SetContentRecursiveRule("", root, targetContents, rule.Details, regex);
+                NusContent initialContent = targetContents.GetNewContent(rule.Details);
+                RuleApplyState state = new(initialContent);
+                bool result = SetContentRecursiveRule("", root, targetContents, rule.Details, regex, state);
                 if (!result)
                 {
-                    targetContents.DeleteContent(_curContent);
+                    targetContents.DeleteContent(state.CurrentContent);
                 }
             }
         }
@@ -183,7 +185,7 @@ internal static class ContentRulesService
         return result;
     }
 
-    private static bool SetContentRecursiveRule(string path, FstEntry currentEntry, NusContentsCollection targetContents, ContentDetails details, Regex regex)
+    private static bool SetContentRecursiveRule(string path, FstEntry currentEntry, NusContentsCollection targetContents, ContentDetails details, Regex regex, RuleApplyState state)
     {
         path += currentEntry.Filename + "/";
         bool matchFound = false;
@@ -192,8 +194,7 @@ internal static class ContentRulesService
         {
             if (regex.IsMatch(path))
             {
-                if (_curContent != null)
-                    currentEntry.SetContent(_curContent);
+                currentEntry.SetContent(state.CurrentContent);
                 return true;
             }
             return false;
@@ -203,30 +204,28 @@ internal static class ContentRulesService
         {
             if (child.IsDir)
             {
-                matchFound |= SetContentRecursiveRule(path, child, targetContents, details, regex);
+                matchFound |= SetContentRecursiveRule(path, child, targetContents, details, regex, state);
             }
             else
             {
                 string childPath = path + child.Filename;
                 if (regex.IsMatch(childPath))
                 {
-                    if (_curContentSize + child.FileSize > MaxContentLength)
+                    if (state.CurrentContentSize + child.FileSize > MaxContentLength)
                     {
-                        _curContent = targetContents.GetNewContent(details);
-                        _curContentSize = 0;
+                        state.CurrentContent = targetContents.GetNewContent(details);
+                        state.CurrentContentSize = 0;
                     }
-                    _curContentSize += child.FileSize;
+                    state.CurrentContentSize += child.FileSize;
 
-                    if (_curContent != null)
-                        child.SetContent(_curContent);
-
+                    child.SetContent(state.CurrentContent);
                     matchFound = true;
                 }
             }
         }
 
-        if (matchFound && _curContentFirst != null)
-            currentEntry.SetContent(_curContentFirst);
+        if (matchFound)
+            currentEntry.SetContent(state.FirstContent);
 
         return matchFound;
     }

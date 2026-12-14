@@ -139,12 +139,12 @@ internal sealed class FstEntry
         _nameOffset = nameOffset;
     }
 
-    public void Update()
+    public void Update(FstTable table)
     {
-        SetNameOffset(FstTable.GetStringPosition());
-        FstTable.AddString(Filename);
-        _entryOffset = FstTable.CurEntryOffset;
-        FstTable.CurEntryOffset++;
+        SetNameOffset(table.GetStringPosition());
+        table.AddString(Filename);
+        _entryOffset = table.CurEntryOffset;
+        table.CurEntryOffset++;
 
         if (IsDir && !_isRoot && _parent != null)
             ParentOffset = _parent._entryOffset;
@@ -154,7 +154,7 @@ internal sealed class FstEntry
 
         foreach (FstEntry entry in Children)
         {
-            entry.Update();
+            entry.Update(table);
         }
     }
 
@@ -229,27 +229,27 @@ internal sealed class FstEntriesCollection
         _entries.Add(new FstEntry());
     }
 
-    public void Update()
+    public void Update(FstTable table)
     {
         foreach (FstEntry entry in _entries)
         {
-            entry.Update();
+            entry.Update(table);
         }
-        UpdateDirRefs();
+        UpdateDirRefs(table);
     }
 
-    private void UpdateDirRefs()
+    private void UpdateDirRefs(FstTable table)
     {
         if (_entries.Count == 0)
             return;
 
         FstEntry root = _entries[0];
         root.ParentOffset = 0;
-        root.NextOffset = FstTable.CurEntryOffset;
+        root.NextOffset = table.CurEntryOffset;
         FstEntry? lastDir = root.UpdateDirRefs();
         if (lastDir != null)
         {
-            lastDir.NextOffset = FstTable.CurEntryOffset;
+            lastDir.NextOffset = table.CurEntryOffset;
         }
     }
 
@@ -276,8 +276,8 @@ internal sealed class FstTable
     public readonly NusContentsCollection Contents;
     public readonly FstEntriesCollection FileEntries = new();
 
-    private static readonly MemoryStream StringsStream = new();
-    public static int CurEntryOffset { get; set; }
+    private readonly MemoryStream _stringsStream = new();
+    public int CurEntryOffset { get; set; }
 
     public FstTable(NusContentsCollection contents)
     {
@@ -285,9 +285,9 @@ internal sealed class FstTable
         Reset();
     }
 
-    public static void Reset()
+    public void Reset()
     {
-        StringsStream.SetLength(0);
+        _stringsStream.SetLength(0);
         CurEntryOffset = 0;
     }
 
@@ -295,19 +295,19 @@ internal sealed class FstTable
     {
         Reset();
         Contents.ResetFileOffsets();
-        FileEntries.Update();
+        FileEntries.Update(this);
         Contents.Update(FileEntries);
         FileEntries.GetRootEntry().SetEntryCount(FileEntries.GetFstEntryCount());
         _contentCount = Contents.GetContentCount();
     }
 
-    public static int GetStringPosition() => (int)StringsStream.Position;
+    public int GetStringPosition() => (int)_stringsStream.Position;
 
-    public static void AddString(string filename)
+    public void AddString(string filename)
     {
         byte[] bytes = Encoding.ASCII.GetBytes(filename);
-        StringsStream.Write(bytes, 0, bytes.Length);
-        StringsStream.WriteByte(0x00);
+        _stringsStream.Write(bytes, 0, bytes.Length);
+        _stringsStream.WriteByte(0x00);
     }
 
     public byte[] GetAsData()
@@ -322,7 +322,7 @@ internal sealed class FstTable
         buffer.Write(fstHeader, 0, fstHeader.Length);
         byte[] fstEntriesData = FileEntries.GetAsData();
         buffer.Write(fstEntriesData, 0, fstEntriesData.Length);
-        byte[] strData = StringsStream.ToArray();
+        byte[] strData = _stringsStream.ToArray();
         buffer.Write(strData, 0, strData.Length);
         buffer.SetLength(GetDataSize());
 
@@ -334,7 +334,7 @@ internal sealed class FstTable
         int size = MagicBytes.Length + 0x04 + 0x04 + 20;
         size += Contents.GetFstContentHeaderDataSize();
         size += FileEntries.GetDataSize();
-        size += (int)StringsStream.Position;
+        size += (int)_stringsStream.Position;
         return (int)NusUtils.Align(size, 0x8000);
     }
 }

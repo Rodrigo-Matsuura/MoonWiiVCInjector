@@ -24,12 +24,6 @@ namespace Moon_WiiVC_Injector.ViewModels;
 
 internal sealed partial class MainViewModel : ViewModelBase, IDisposable
 {
-    private const long WiiGameType = 2745048157;
-    private const long GCGameType = 4440324665927270400;
-
-    private const string CommonKeyExpectedHash = "35-AC-59-94-97-22-79-33-1D-97-09-4F-A2-FB-97-FC";
-    private const string AncastKeyExpectedHash = "31-8D-1F-9D-98-FB-08-E7-7C-7F-E1-77-AA-49-05-43";
-
     private static string TempRootPath => Path.TrimEndingDirectorySeparator(Settings.Default.GetEffectiveTempPath()) + Path.DirectorySeparatorChar;
     private static string TempSourcePath => Path.Combine(TempRootPath, "SOURCETEMP") + Path.DirectorySeparatorChar;
     private static string TempBuildPath => Path.Combine(TempRootPath, "BUILDDIR") + Path.DirectorySeparatorChar;
@@ -755,21 +749,12 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
             ? Settings.Default.TitleKey
             : Settings.Default.GetTitleKeyForRegion(Settings.Default.BaseRegion);
 
-        if (!string.IsNullOrWhiteSpace(rawKey))
+        var matchedBase = KeyValidationService.ResolveBaseFromTitleKey(rawKey);
+        if (matchedBase != null)
         {
-            byte[] data = MD5.HashData(Encoding.ASCII.GetBytes(rawKey.Trim().ToUpperInvariant()));
-            string keyHash = BitConverter.ToString(data);
-            var matchedBase = BaseGameInfo.FindByKeyHash(keyHash);
-            if (matchedBase != null)
-            {
-                SelectedBase = matchedBase;
-                Settings.Default.BaseRegion = matchedBase.RegionCode;
-                Settings.Default.SetTitleKeyForRegion(matchedBase.RegionCode, rawKey);
-            }
-            else
-            {
-                SelectedBase = BaseGameInfo.FindByRegion(Settings.Default.BaseRegion);
-            }
+            SelectedBase = matchedBase;
+            Settings.Default.BaseRegion = matchedBase.RegionCode;
+            Settings.Default.SetTitleKeyForRegion(matchedBase.RegionCode, rawKey);
         }
         else
         {
@@ -791,7 +776,7 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
     private void ValidateKeys()
     {
         // 1. Common Key
-        IsCommonKeyValid = ValidateKeyHash(WiiUCommonKey, CommonKeyExpectedHash);
+        IsCommonKeyValid = KeyValidationService.IsCommonKeyValid(WiiUCommonKey);
         if (string.IsNullOrWhiteSpace(WiiUCommonKey))
         {
             CommonKeyStatusText = string.Empty;
@@ -821,11 +806,7 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
         else
         {
-            string trimmed = TitleKey.Trim().ToUpperInvariant();
-            byte[] data = MD5.HashData(Encoding.ASCII.GetBytes(trimmed));
-            string keyHash = BitConverter.ToString(data);
-
-            var matchedBase = BaseGameInfo.FindByKeyHash(keyHash);
+            var matchedBase = KeyValidationService.ResolveBaseFromTitleKey(TitleKey);
             if (matchedBase != null)
             {
                 SelectedBase = matchedBase;
@@ -844,7 +825,7 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
 
         // 3. Ancast Key
-        IsAncastKeyValid = ValidateKeyHash(AncastKey, AncastKeyExpectedHash);
+        IsAncastKeyValid = KeyValidationService.IsAncastKeyValid(AncastKey);
         if (string.IsNullOrWhiteSpace(AncastKey))
         {
             AncastKeyStatusText = string.Empty;
@@ -869,14 +850,6 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanSaveAncastKey));
 
         UpdateChecklist();
-    }
-
-    private static bool ValidateKeyHash(string key, string expectedHash)
-    {
-        if (string.IsNullOrWhiteSpace(key)) return false;
-        byte[] data = MD5.HashData(Encoding.ASCII.GetBytes(key.Trim().ToUpperInvariant()));
-        string hash = BitConverter.ToString(data);
-        return string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase);
     }
 
     private void UpdateChecklist()
@@ -1073,76 +1046,20 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
 
         GameSourceText = _selectedGamePath;
         _flagGameSpecified = true;
-        byte[] idBytes = new byte[4];
 
         try
         {
-            using (var fs = File.OpenRead(_selectedGamePath))
-            {
-                fs.Position = 0;
-                fs.ReadExactly(idBytes);
-                _titleIdInt = BitConverter.ToInt32(idBytes);
-                string idString = Encoding.ASCII.GetString(idBytes);
+            DiscMetadata metadata = DiscMetadataReader.Read(_selectedGamePath, _systemType);
+            _titleIdInt = metadata.TitleIdInt;
+            _titleIdHex = metadata.TitleIdHex;
+            _titleIdText = metadata.TitleIdText;
+            _cucholixRepoId = metadata.CucholixRepoId;
+            _internalGameName = metadata.InternalGameName;
+            _gameType = metadata.GameType;
+            _flagWbfs = metadata.IsWbfs;
 
-                if (idString == "WBFS")
-                {
-                    _flagWbfs = true;
-                    fs.Position = 0x200;
-                    fs.ReadExactly(idBytes);
-                    _titleIdInt = BitConverter.ToInt32(idBytes);
-
-                    fs.Position = 0x218;
-                    byte[] tempLong = new byte[8];
-                    fs.ReadExactly(tempLong);
-                    _gameType = BitConverter.ToInt64(tempLong);
-
-                    fs.Position = 0x220;
-                    _internalGameName = ReadNullTerminatedString(fs);
-
-                    fs.Position = 0x200;
-                    _cucholixRepoId = ReadNullTerminatedString(fs);
-                    if (_cucholixRepoId.Length > 6) _cucholixRepoId = _cucholixRepoId[..6];
-                }
-                else
-                {
-                    _flagWbfs = false;
-                    if (_titleIdInt == 65536 || _systemType == "dol")
-                    {
-                        fs.Position = 0x2A0;
-                        fs.ReadExactly(idBytes);
-                        _titleIdInt = BitConverter.ToInt32(idBytes);
-                        _internalGameName = "N/A";
-                    }
-                    else
-                    {
-                        uint startOffset = idString switch
-                        {
-                            "WII5" => 0x1182800u,
-                            "WII9" => 0x1FB5000u,
-                            "GCML" => 0x2B8800u,
-                            _ => 0u
-                        };
-
-                        fs.Position = startOffset;
-                        fs.ReadExactly(idBytes);
-                        _titleIdInt = BitConverter.ToInt32(idBytes);
-
-                        fs.Position = startOffset + 0x18;
-                        byte[] tempLong = new byte[8];
-                        fs.ReadExactly(tempLong);
-                        _gameType = BitConverter.ToInt64(tempLong);
-
-                        fs.Position = startOffset + 0x20;
-                        _internalGameName = ReadNullTerminatedString(fs);
-
-                        fs.Position = startOffset + 0x00;
-                        _cucholixRepoId = ReadNullTerminatedString(fs);
-                        if (_cucholixRepoId.Length > 6) _cucholixRepoId = _cucholixRepoId[..6];
-                    }
-                }
-            }
-
-            if ((_systemType == "wii" && _gameType != WiiGameType) || (_systemType == "gcn" && _gameType != GCGameType))
+            if ((_systemType == "wii" && _gameType != DiscMetadataReader.WiiGameType) ||
+                (_systemType == "gcn" && _gameType != DiscMetadataReader.GcGameType))
             {
                 string err = _systemType == "wii" ? "This is not a Wii image. It will not be loaded." : "This is not a GameCube image. It will not be loaded.";
                 ResetGameSelection();
@@ -1150,22 +1067,13 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            byte[] titleIdBytes = BitConverter.GetBytes(_titleIdInt);
-            if (!BitConverter.IsLittleEndian)
-            {
-                Array.Reverse(titleIdBytes);
-            }
-            _titleIdHex = Convert.ToHexString(titleIdBytes);
-
             if (_systemType == "dol")
             {
                 InternalGameIDDisplay = _titleIdHex;
                 PackedTitleIDLine = $"00050002{_titleIdHex}";
-                _titleIdText = "BOOT";
             }
             else
             {
-                _titleIdText = Encoding.ASCII.GetString(Convert.FromHexString(_titleIdHex));
                 InternalGameIDDisplay = $"{_titleIdText} / {_titleIdHex}";
                 PackedTitleIDLine = $"00050002{_titleIdHex}";
             }
@@ -1323,18 +1231,7 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
         {
             try
             {
-                using var fs = File.OpenRead(path);
-                byte[] magic = new byte[4];
-                fs.ReadExactly(magic);
-                string idStr = Encoding.ASCII.GetString(magic);
-                uint startOffset = idStr == "GCML" ? 0x2B8800u : 0u;
-
-                fs.Position = startOffset + 0x18;
-                byte[] typeBytes = new byte[8];
-                fs.ReadExactly(typeBytes);
-                long gc2GameType = BitConverter.ToInt64(typeBytes);
-
-                if (gc2GameType != GCGameType)
+                if (!DiscMetadataReader.IsValidGameCubeDisc(path))
                 {
                     await _dialogService.ShowMessageAsync("This is not a GameCube image. It will not be loaded.", "Error", MessageBoxButtons.Ok);
                     GC2SourceText = "2nd GameCube Disc Image has not been specified";
@@ -2186,17 +2083,6 @@ internal sealed partial class MainViewModel : ViewModelBase, IDisposable
                 catch { }
             }
         }
-    }
-
-    private static string ReadNullTerminatedString(Stream stream)
-    {
-        List<byte> bytes = [];
-        int b;
-        while (stream.Position < stream.Length && (b = stream.ReadByte()) > 0)
-        {
-            bytes.Add((byte)b);
-        }
-        return Encoding.UTF8.GetString([.. bytes]);
     }
 
     private static string RemoveSpecialChars(string v)

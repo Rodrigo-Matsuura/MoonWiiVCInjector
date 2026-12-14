@@ -52,6 +52,11 @@
     <EmbeddedResource Include="Resources\Base\**\*" />
     <EmbeddedResource Include="Resources\Dol\**\*" />
   </ItemGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Moon WiiVC Injector.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
   <Target Name="RemoveNativePdbFilesFromPublish" AfterTargets="ComputeFilesToPublish" Condition="'$(Configuration)' == 'Release'">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
